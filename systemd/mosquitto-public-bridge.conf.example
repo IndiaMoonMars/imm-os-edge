@@ -1,0 +1,16 @@
+# Optional: copy the Pi's sensor readings to a public cloud MQTT broker
+# (EMQX Cloud Serverless) for the read-only live page in public-live/.
+# Install as /etc/mosquitto/conf.d/imm-public.conf, fill in the two values,
+# then: sudo systemctl restart mosquitto
+# Only habitat/sensors/# goes out; control topics stay private. The existing
+# bridge to the MCC and the SD-card record are not affected.
+connection emqx-public
+address <deployment-address>:8883
+remote_username imm-pi
+remote_password <imm-pi-password>
+remote_clientid imm-pi-bridge
+bridge_protocol_version mqttv311
+bridge_capath /etc/ssl/certs
+cleansession true
+try_private false
+topic habitat/sensors/# out 0

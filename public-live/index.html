@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMM-OS Live</title>
+<style>
+  :root { --bg:#0b1220; --card:#131c2e; --line:#24324d; --txt:#e6edf7; --mut:#8a9bb8; --ok:#2ecc71; --warn:#f1c40f; --bad:#e74c3c; --acc:#f39c12; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,Segoe UI,Roboto,sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:16px 20px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:20px; letter-spacing:.5px; } h1 span { color:var(--acc); }
+  .status { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  main { padding:16px; display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { margin:0 0 2px; font-size:15px; text-transform:uppercase; letter-spacing:.6px; }
+  .zone { font-size:12px; color:var(--mut); margin-bottom:10px; }
+  .row { display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-top:1px dashed #1e2a42; font-size:14px; }
+  .row b { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  .age { margin-top:8px; font-size:12px; color:var(--mut); }
+  .age.stale { color:var(--warn); } .age.dead { color:var(--bad); }
+  .empty { padding:40px 20px; color:var(--mut); text-align:center; grid-column:1/-1; }
+  footer { padding:12px 20px; font-size:12px; color:var(--mut); border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>IMM-OS <span>LIVE</span> · Habitat telemetry</h1>
+  <div class="status"><div id="dot" class="dot"></div><span id="stat">Connecting…</span> · <span id="clock"></span> IST</div>
+</header>
+<main id="grid"><div class="empty" id="empty">Waiting for data from the habitat…</div></main>
+<footer>Read-only live view. Values are as sent by the habitat sensors. Times in IST.</footer>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+// ===== EDIT THESE 4 LINES =====
+const BROKER   = "wss://<deployment-address>:8084/mqtt"; // EMQX WebSocket over TLS, port 8084
+const USERNAME = "imm-viewer";            // the SUBSCRIBE-ONLY user
+const PASSWORD = "VIEWER-PASSWORD";       // its password (visible to page visitors, so subscribe-only!)
+const TOPIC    = "habitat/sensors/#";     // what the Pi bridges
+// ==============================
+
+const grid = document.getElementById("grid"), cards = {};
+const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(2)) : String(v);
+function flatten(o, p = "", out = {}) {
+  for (const [k, v] of Object.entries(o || {})) {
+    const key = p ? p + "." + k : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) flatten(v, key, out);
+    else if (!/^(ts|timestamp|time|node_id|zone|sensor|simulated|via|seq|run)$/i.test(k)) out[key] = v;
+  }
+  return out;
+}
+function render(topic, data) {
+  document.getElementById("empty")?.remove();
+  const parts = topic.split("/"), sensor = parts[2] || topic, zone = parts[3] || "";
+  let c = cards[topic];
+  if (!c) {
+    c = cards[topic] = document.createElement("div");
+    c.className = "card";
+    grid.appendChild(c);
+  }
+  c.dataset.t = Date.now();
+  const rows = Object.entries(flatten(data)).map(([k, v]) =>
+    `<div class="row"><span>${k}</span><b>${fmt(v)}</b></div>`).join("");
+  c.innerHTML = `<h2>${sensor}</h2><div class="zone">${zone}${data.node_id ? " · " + data.node_id : ""}</div>${rows}<div class="age">updated just now</div>`;
+}
+setInterval(() => {
+  document.getElementById("clock").textContent = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+  for (const c of Object.values(cards)) {
+    const s = Math.round((Date.now() - c.dataset.t) / 1000), a = c.querySelector(".age");
+    a.textContent = `updated ${s}s ago`;
+    a.className = "age" + (s > 60 ? " dead" : s > 15 ? " stale" : "");
+  }
+}, 1000);
+
+const client = mqtt.connect(BROKER, { username: USERNAME, password: PASSWORD, reconnectPeriod: 3000, clean: true });
+const setStat = (on, t) => { document.getElementById("dot").className = "dot" + (on ? " on" : ""); document.getElementById("stat").textContent = t; };
+client.on("connect", () => { setStat(true, "Live"); client.subscribe(TOPIC); });
+client.on("reconnect", () => setStat(false, "Reconnecting…"));
+client.on("offline", () => setStat(false, "Offline"));
+client.on("error", e => setStat(false, "Error: " + e.message));
+client.on("message", (topic, msg) => {
+  let d; try { d = JSON.parse(msg.toString()); } catch { d = { value: msg.toString() }; }
+  if (typeof d !== "object" || d === null) d = { value: d };
+  render(topic, d);
+});
+</script>
+</body>
+</html>
