@@ -7,7 +7,8 @@ on:
 jobs:
   test:
     name: Test (pytest)
-    runs-on: ubuntu-latest
+    # ubuntu-26.04 (now ubuntu-latest) ships a mosquitto that cannot open the test brokers' configs under /tmp
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
